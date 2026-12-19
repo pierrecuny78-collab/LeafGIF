@@ -294,7 +294,7 @@ private fun VideoPlayer(item: GifItem, playing: Boolean, speed: Float, modifier:
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun LeafGifApp(incomingIntent: Intent?, onIncomingConsumed: () -> Unit) {
     val ctx = LocalContext.current

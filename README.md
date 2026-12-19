@@ -16,3 +16,15 @@ Bibliothèque Android locale de GIF animés et de courtes vidéos-mèmes, triée
 Android ne permet pas à LeafGIF de lire le clavier Gboard/Samsung des autres applications ni de récupérer tout seul les GIF que tu y vois. Enregistre le GIF sur ton téléphone puis importe-le, ou partage-le vers LeafGIF depuis l'application où tu le vois. LeafGIF sert ensuite de source de partage rapide en un toucher.
 
 GitHub Actions lance les tests unitaires et compile les APK Debug et Release (Release non signée, aucune signature stable configurée).
+
+## Version 0.2.0 — fonctions
+
+Recherche en haut, catégories et sous-catégories colorées à toucher, grille dense
+réglable (portrait/paysage) ou flux vertical, favoris, récents (historique de
+lecture), aléatoire, appui long + sélection multiple, annuler après corbeille,
+notes et étiquettes multiples par GIF, informations fichier, doublons détectés
+(badge « Doublon ? »), tri nom/date/taille/favoris/plus regardés/ordre libre
+(monter/descendre), plein écran boucle/pause/vitesse, copier/partager rapide,
+statistiques simples, densité, taille de texte, mode calme (aperçus figés),
+message d'accueil éditable, sauvegarde automatique, export/import JSON complet
+de l'organisation, journal de crash.
