@@ -63,18 +63,7 @@ import java.io.PrintWriter
 import java.io.StringWriter
 import java.util.UUID
 
-// ---------- Journal de crash lisible ----------
-private fun installCrashJournal(ctx: Context) {
-    val previous = Thread.getDefaultUncaughtExceptionHandler()
-    Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-        try {
-            val sw = StringWriter(); error.printStackTrace(PrintWriter(sw))
-            File(ctx.filesDir, "crash.txt").writeText(
-                "LeafGIF — journal de crash\n${java.util.Date()}\n$sw")
-        } catch (_: Exception) {}
-        previous?.uncaughtException(thread, error)
-    }
-}
+// Journal de crash + écran d'erreur : voir CrashGuard.kt (installé dès l'Application).
 
 // ---------- Stockage (migration sans perte depuis la 0.1.0) ----------
 private class LibraryStore(private val ctx: Context) {
@@ -188,7 +177,6 @@ class MainActivity : ComponentActivity() {
     private val incoming = mutableStateOf<Intent?>(null)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        installCrashJournal(this)
         incoming.value = intent
         setContent { LeafGifApp(incoming.value) { incoming.value = null } }
     }

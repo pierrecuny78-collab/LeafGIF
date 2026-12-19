@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application
+        android:name=".LeafGifApp"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:label="LeafGIF"
         android:icon="@mipmap/ic_launcher"
@@ -32,6 +33,10 @@
                 <data android:mimeType="video/webm" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".CrashActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

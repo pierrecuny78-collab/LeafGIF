@@ -17,6 +17,17 @@ Android ne permet pas à LeafGIF de lire le clavier Gboard/Samsung des autres ap
 
 GitHub Actions lance les tests unitaires et compile les APK Debug et Release (Release non signée, aucune signature stable configurée).
 
+## Version 0.2.1 — correctif d'ouverture
+
+La 0.2.0 assemblée à la main fermait dès l'ouverture : classes `R` des
+bibliothèques absentes du fichier et versions Compose/AndroidX mélangées
+(53 classes référencées introuvables dans l'APK livrée). La 0.2.1 est
+compilée par Gradle avec le BOM Compose cohérent du projet, vérifiée
+0 classe manquante dans l'APK finale, même package, même icône, même
+signature Debug locale : installation par-dessus, sans désinstaller,
+données et migration clé `gifs` conservées. Journal de crash installé
+dès l'Application et écran d'erreur hors Compose (framework Android seul).
+
 ## Version 0.2.0 — fonctions
 
 Recherche en haut, catégories et sous-catégories colorées à toucher, grille dense
