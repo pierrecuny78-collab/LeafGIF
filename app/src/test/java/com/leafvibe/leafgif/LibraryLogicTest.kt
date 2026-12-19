@@ -42,6 +42,33 @@ class LibraryLogicTest {
         assertEquals(items, moveInManualOrder(items, "1", -1))
     }
 
+    @Test fun subcategoriesRecentAndSizeSort() {
+        val list = listOf(
+            GifItem(id = "a", name = "A", uri = "content://a", categoryId = "parent",
+                sizeBytes = 300, lastViewedAt = 10, viewCount = 1),
+            GifItem(id = "b", name = "B", uri = "content://b", categoryId = "enfant",
+                sizeBytes = 100, lastViewedAt = 20, viewCount = 5),
+            GifItem(id = "c", name = "C", uri = "content://c", sizeBytes = 200))
+        assertEquals(setOf("a", "b"), filterAndSort(list, "", "parent",
+            SortMode.MANUAL, setOf("enfant")).map { it.id }.toSet())
+        assertEquals(listOf("b", "a"), filterAndSort(list, "", "recent",
+            SortMode.MOST_VIEWED).map { it.id })
+        assertEquals(listOf("a", "c", "b"), filterAndSort(list, "", null,
+            SortMode.SIZE_DESC).map { it.id })
+    }
+
+    @Test fun duplicatesAndStats() {
+        val list = listOf(
+            GifItem(id = "a", name = "Chat", uri = "content://x", sizeBytes = 100, favorite = true),
+            GifItem(id = "b", name = "Chat", uri = "content://y", sizeBytes = 100),
+            GifItem(id = "c", name = "Chien", uri = "content://z", mime = "video/mp4",
+                sizeBytes = 2048, trashed = true))
+        assertEquals(setOf("a", "b"), findDuplicateIds(list))
+        val s = libraryStats(list)
+        assertEquals(2, s.total); assertEquals(1, s.favorites); assertEquals(1, s.trashed)
+        assertEquals("2 Ko", formatBytes(2048))
+    }
+
     @Test fun displayName() {
         assertEquals("mon gif", cleanDisplayName("dossier/mon gif.gif"))
         assertTrue(cleanDisplayName(null).isNotBlank())

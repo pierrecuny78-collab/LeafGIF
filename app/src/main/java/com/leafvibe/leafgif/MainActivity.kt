@@ -21,8 +21,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -39,6 +42,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -94,7 +99,11 @@ private class LibraryStore(private val ctx: Context) {
                         manualOrder = o.optInt("manualOrder", i),
                         trashed = o.optBoolean("trashed"),
                         tags = o.optString("tags"),
-                        localPath = o.optString("localPath").ifBlank { null }
+                        localPath = o.optString("localPath").ifBlank { null },
+                        note = o.optString("note"),
+                        sizeBytes = o.optLong("sizeBytes"),
+                        lastViewedAt = o.optLong("lastViewedAt"),
+                        viewCount = o.optInt("viewCount")
                     )
                 }
             } catch (_: Exception) { emptyList() }
@@ -122,7 +131,9 @@ private class LibraryStore(private val ctx: Context) {
                 .put("mime", item.mime).put("categoryId", item.categoryId ?: "")
                 .put("favorite", item.favorite).put("addedAt", item.addedAt)
                 .put("manualOrder", item.manualOrder).put("trashed", item.trashed)
-                .put("tags", item.tags).put("localPath", item.localPath ?: ""))
+                .put("tags", item.tags).put("localPath", item.localPath ?: "")
+                .put("note", item.note).put("sizeBytes", item.sizeBytes)
+                .put("lastViewedAt", item.lastViewedAt).put("viewCount", item.viewCount))
         }
         prefs.edit().putString("library_v2", a.toString()).apply()
     }
@@ -133,7 +144,8 @@ private class LibraryStore(private val ctx: Context) {
             val a = JSONArray(raw)
             (0 until a.length()).mapNotNull { i ->
                 val o = a.optJSONObject(i) ?: return@mapNotNull null
-                GifCategory(o.optString("id"), o.optString("name"), o.optInt("colorArgb"))
+                GifCategory(o.optString("id"), o.optString("name"), o.optInt("colorArgb"),
+                    o.optString("parentId").ifBlank { null })
             }.filter { it.id.isNotBlank() && it.name.isNotBlank() }
         } catch (_: Exception) { emptyList() }
         val defaults = listOf(
@@ -148,7 +160,8 @@ private class LibraryStore(private val ctx: Context) {
     fun saveCategories(categories: List<GifCategory>) {
         val a = JSONArray()
         categories.forEach {
-            a.put(JSONObject().put("id", it.id).put("name", it.name).put("colorArgb", it.colorArgb))
+            a.put(JSONObject().put("id", it.id).put("name", it.name).put("colorArgb", it.colorArgb)
+                .put("parentId", it.parentId ?: ""))
         }
         prefs.edit().putString("categories_v2", a.toString()).apply()
     }
@@ -299,6 +312,15 @@ private fun LeafGifApp(incomingIntent: Intent?, onIncomingConsumed: () -> Unit) 
     var optionsFor by remember { mutableStateOf<GifItem?>(null) }
     var editingCategory by remember { mutableStateOf<GifCategory?>(null) }
     var newCategory by remember { mutableStateOf(false) }
+    val uiPrefs = remember { ctx.getSharedPreferences("leafgif_ui", Context.MODE_PRIVATE) }
+    var densityDp by remember { mutableIntStateOf(uiPrefs.getInt("densityDp", 140)) }
+    var fontScale by remember { mutableFloatStateOf(uiPrefs.getFloat("fontScale", 1f)) }
+    var calmMode by remember { mutableStateOf(uiPrefs.getBoolean("calmMode", false)) }
+    var fluxMode by remember { mutableStateOf(uiPrefs.getBoolean("fluxMode", false)) }
+    var welcomeText by remember { mutableStateOf(
+        uiPrefs.getString("welcomeText", "Ta bibliothèque de GIF et mèmes vidéo, triée comme tu veux.") ?: "") }
+    var selection by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var lastTrashed by remember { mutableStateOf<List<String>>(emptyList()) }
 
     fun persistItems(list: List<GifItem>) { itemsState.value = list; store.saveItems(list) }
     fun persistCategories(list: List<GifCategory>) { categoriesState.value = list; store.saveCategories(list) }
@@ -311,6 +333,11 @@ private fun LeafGifApp(incomingIntent: Intent?, onIncomingConsumed: () -> Unit) 
                 ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             } catch (_: Exception) {}
             val mime = ctx.contentResolver.getType(uri) ?: "image/gif"
+            var sizeBytes = 0L
+            try {
+                ctx.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)
+                    ?.use { c -> if (c.moveToFirst() && !c.isNull(0)) sizeBytes = c.getLong(0) }
+            } catch (_: Exception) {}
             var finalUri = uri.toString(); var localPath: String? = null
             if (copyInside) {
                 val ext = when { mime.contains("mp4") -> "mp4"; mime.contains("webm") -> "webm"
@@ -330,7 +357,8 @@ private fun LeafGifApp(incomingIntent: Intent?, onIncomingConsumed: () -> Unit) 
                 name = displayNameOf(ctx, uri), uri = finalUri, mime = mime,
                 addedAt = System.currentTimeMillis(),
                 manualOrder = (itemsState.value.maxOfOrNull { it.manualOrder } ?: -1) + 1,
-                localPath = localPath
+                localPath = localPath,
+                sizeBytes = if (localPath != null) File(localPath).length() else sizeBytes
             )
             persistItems(listOf(item) + itemsState.value)
             status = "« ${item.name} » ajouté à ta bibliothèque."
@@ -383,7 +411,14 @@ private fun LeafGifApp(incomingIntent: Intent?, onIncomingConsumed: () -> Unit) 
                         mergedCats.add(cat); idByName[name.lowercase()] = cat.id
                     }
                 }
-                persistCategories(mergedCats)
+                val withParents = mergedCats.map { cat ->
+                    val parentName = (0 until cats.length()).mapNotNull { cats.optJSONObject(it) }
+                        .firstOrNull { it.optString("name").equals(cat.name, true) }
+                        ?.optString("parentName")?.lowercase()
+                    if (parentName.isNullOrBlank()) cat
+                    else cat.copy(parentId = idByName[parentName]?.takeIf { it != cat.id })
+                }
+                persistCategories(withParents)
                 val arr = root.optJSONArray("items") ?: JSONArray()
                 var added = 0
                 val merged = itemsState.value.toMutableList()
@@ -398,7 +433,9 @@ private fun LeafGifApp(incomingIntent: Intent?, onIncomingConsumed: () -> Unit) 
                         categoryId = idByName[o.optString("categoryName").lowercase()],
                         favorite = o.optBoolean("favorite"),
                         addedAt = o.optLong("addedAt", System.currentTimeMillis()),
-                        manualOrder = merged.size, tags = o.optString("tags")))
+                        manualOrder = merged.size, tags = o.optString("tags"),
+                        note = o.optString("note"), sizeBytes = o.optLong("sizeBytes"),
+                        viewCount = o.optInt("viewCount")))
                     added++
                 }
                 persistItems(merged)
@@ -412,19 +449,24 @@ private fun LeafGifApp(incomingIntent: Intent?, onIncomingConsumed: () -> Unit) 
         val root = JSONObject().put("app", "LeafGIF").put("version", 2)
         val cats = JSONArray()
         categoriesState.value.forEach {
-            cats.put(JSONObject().put("name", it.name).put("colorArgb", it.colorArgb))
+            cats.put(JSONObject().put("name", it.name).put("colorArgb", it.colorArgb)
+                .put("parentName", categoriesState.value.firstOrNull { p -> p.id == it.parentId }?.name ?: ""))
         }
         val arr = JSONArray()
         itemsState.value.filter { !it.trashed }.forEach { item ->
             arr.put(JSONObject().put("name", item.name).put("uri", item.uri)
                 .put("mime", item.mime).put("categoryName", catName[item.categoryId] ?: "")
                 .put("favorite", item.favorite).put("addedAt", item.addedAt)
-                .put("tags", item.tags))
+                .put("tags", item.tags).put("note", item.note)
+                .put("sizeBytes", item.sizeBytes).put("viewCount", item.viewCount))
         }
         pendingExport = root.put("categories", cats).put("items", arr).toString(2)
         exporter.launch("leafgif-organisation.json")
     }
 
+    val baseDensity = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides
+        Density(baseDensity.density, baseDensity.fontScale * fontScale)) {
     MaterialTheme(colorScheme = leafGifColorScheme(colourState.value)) {
         Scaffold(
             topBar = { CenterAlignedTopAppBar(title = { Text("LeafGIF", fontWeight = FontWeight.Bold) }) },
@@ -439,21 +481,29 @@ private fun LeafGifApp(incomingIntent: Intent?, onIncomingConsumed: () -> Unit) 
             Column(Modifier.fillMaxSize().padding(pad)) {
                 when (tab) {
                     0 -> {
-                        val visible = filterAndSort(itemsState.value, query, scope, sort)
+                        val childIds = categoriesState.value
+                            .filter { it.parentId == scope }.map { it.id }.toSet()
+                        val visible = filterAndSort(itemsState.value, query, scope,
+                            if (scope == "recent") SortMode.MOST_VIEWED else sort, childIds)
+                        val duplicateIds = remember(itemsState.value) {
+                            findDuplicateIds(itemsState.value) }
                         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (welcomeText.isNotBlank())
+                                Text(welcomeText, style = MaterialTheme.typography.bodyMedium)
                             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
                                 label = { Text("Rechercher un GIF, un mot, une étiquette") },
                                 singleLine = true)
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 item { FilterChip(scope == null, { scope = null }, { Text("Tous") }) }
                                 item { FilterChip(scope == "fav", { scope = "fav" }, { Text("★ Favoris") }) }
+                                item { FilterChip(scope == "recent", { scope = "recent" }, { Text("Récents") }) }
                                 items(categoriesState.value, key = { it.id }) { cat ->
                                     FilterChip(scope == cat.id, { scope = cat.id }, {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Box(Modifier.size(10.dp).clip(CircleShape)
                                                 .background(Color(cat.colorArgb)))
-                                            Spacer(Modifier.width(6.dp)); Text(cat.name)
+                                            Spacer(Modifier.width(6.dp)); Text((if (cat.parentId != null) "↳ " else "") + cat.name)
                                         }
                                     })
                                 }
@@ -475,16 +525,74 @@ private fun LeafGifApp(incomingIntent: Intent?, onIncomingConsumed: () -> Unit) 
                                     }
                                 }
                             }
-                            Text(status, style = MaterialTheme.typography.bodySmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = {
+                                    visible.randomOrNull()?.let { viewer = it }
+                                        ?: run { status = "Rien à tirer au hasard ici." }
+                                }, Modifier.weight(1f)) { Text("Aléatoire") }
+                                OutlinedButton(onClick = {
+                                    fluxMode = !fluxMode
+                                    uiPrefs.edit().putBoolean("fluxMode", fluxMode).apply()
+                                }, Modifier.weight(1f)) {
+                                    Text(if (fluxMode) "Vue grille" else "Flux vertical") }
+                            }
+                            if (selection.isNotEmpty()) {
+                                Text("${selection.size} sélectionné(s) — appui long pour sélectionner, touche pour cocher/décocher.")
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(onClick = {
+                                        persistItems(itemsState.value.map {
+                                            if (it.id in selection) it.copy(favorite = true) else it })
+                                        selection = emptySet(); status = "Mis en favoris."
+                                    }, Modifier.weight(1f)) { Text("Favoris") }
+                                    Button(onClick = {
+                                        lastTrashed = selection.toList()
+                                        persistItems(itemsState.value.map {
+                                            if (it.id in selection) it.copy(trashed = true) else it })
+                                        selection = emptySet(); status = "Mis à la corbeille."
+                                    }, Modifier.weight(1f)) { Text("Corbeille") }
+                                    OutlinedButton(onClick = { selection = emptySet() },
+                                        Modifier.weight(1f)) { Text("Annuler sélection") }
+                                }
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(status, style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f))
+                                if (lastTrashed.isNotEmpty()) TextButton(onClick = {
+                                    persistItems(itemsState.value.map {
+                                        if (it.id in lastTrashed) it.copy(trashed = false) else it })
+                                    lastTrashed = emptyList(); status = "Suppression annulée."
+                                }) { Text("Annuler") }
+                            }
                         }
                         if (visible.isEmpty()) {
                             Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
                                 Text("Rien ici pour l'instant.\nImporte un GIF ou partage-en un vers LeafGIF depuis une autre application.",
                                     style = MaterialTheme.typography.bodyLarge)
                             }
+                        } else if (fluxMode) {
+                            LazyColumn(contentPadding = PaddingValues(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.fillMaxSize()) {
+                                items(visible, key = { it.id }) { item ->
+                                    Card(Modifier.fillMaxWidth().clickable { viewer = item }) {
+                                        GifPreview(item, Modifier.fillMaxWidth().aspectRatio(1.2f),
+                                            animated = !calmMode)
+                                        Row(Modifier.padding(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically) {
+                                            Text(item.name, Modifier.weight(1f),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            TextButton(onClick = {
+                                                updateItem(item.copy(favorite = !item.favorite))
+                                            }) { Text(if (item.favorite) "★" else "☆") }
+                                            TextButton(onClick = { optionsFor = item }) { Text("Options") }
+                                        }
+                                    }
+                                }
+                            }
                         } else {
                             LazyVerticalGrid(
-                                columns = GridCells.Adaptive(140.dp),
+                                columns = GridCells.Adaptive(densityDp.dp),
                                 contentPadding = PaddingValues(12.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -492,8 +600,26 @@ private fun LeafGifApp(incomingIntent: Intent?, onIncomingConsumed: () -> Unit) 
                             ) {
                                 items(visible, key = { it.id }) { item ->
                                     val cat = categoriesState.value.firstOrNull { it.id == item.categoryId }
-                                    Card(Modifier.clickable { viewer = item }) {
-                                        GifPreview(item, Modifier.fillMaxWidth().aspectRatio(1f))
+                                    Card(Modifier.combinedClickable(
+                                        onClick = {
+                                            if (selection.isNotEmpty())
+                                                selection = if (item.id in selection)
+                                                    selection - item.id else selection + item.id
+                                            else viewer = item
+                                        },
+                                        onLongClick = { selection = selection + item.id })) {
+                                        Box {
+                                            GifPreview(item, Modifier.fillMaxWidth().aspectRatio(1f),
+                                                animated = !calmMode)
+                                            if (item.id in selection)
+                                                Text("✓ Sélectionné", Modifier.padding(6.dp),
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    fontWeight = FontWeight.Bold)
+                                            else if (item.id in duplicateIds)
+                                                Text("Doublon ?", Modifier.padding(6.dp),
+                                                    color = MaterialTheme.colorScheme.error,
+                                                    fontWeight = FontWeight.Bold)
+                                        }
                                         Column(Modifier.padding(8.dp)) {
                                             Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                                 style = MaterialTheme.typography.titleSmall)
@@ -531,7 +657,8 @@ private fun LeafGifApp(incomingIntent: Intent?, onIncomingConsumed: () -> Unit) 
                                     Box(Modifier.size(22.dp).clip(CircleShape).background(Color(cat.colorArgb)))
                                     Spacer(Modifier.width(10.dp))
                                     Column(Modifier.weight(1f)) {
-                                        Text(cat.name, style = MaterialTheme.typography.titleMedium)
+                                        Text((if (cat.parentId != null) "↳ " else "") + cat.name,
+                                            style = MaterialTheme.typography.titleMedium)
                                         Text("$count élément(s)", style = MaterialTheme.typography.bodySmall)
                                     }
                                     TextButton(onClick = { scope = cat.id; tab = 0 }) { Text("Voir") }
@@ -541,6 +668,15 @@ private fun LeafGifApp(incomingIntent: Intent?, onIncomingConsumed: () -> Unit) 
                         }
                     }
                     else -> SettingsTab(
+                        stats = libraryStats(itemsState.value),
+                        densityDp = densityDp,
+                        onDensity = { densityDp = it; uiPrefs.edit().putInt("densityDp", it).apply() },
+                        fontScale = fontScale,
+                        onFontScale = { fontScale = it; uiPrefs.edit().putFloat("fontScale", it).apply() },
+                        calmMode = calmMode,
+                        onCalmMode = { calmMode = it; uiPrefs.edit().putBoolean("calmMode", it).apply() },
+                        welcomeText = welcomeText,
+                        onWelcomeText = { welcomeText = it; uiPrefs.edit().putString("welcomeText", it).apply() },
                         colour = colourState.value,
                         onColour = { colourState.value = it; colourStore.save(it) },
                         onExportOrg = { exportOrganisation() },
@@ -550,6 +686,15 @@ private fun LeafGifApp(incomingIntent: Intent?, onIncomingConsumed: () -> Unit) 
             }
         }
 
+        LaunchedEffect(viewer?.id) {
+            val current = viewer ?: return@LaunchedEffect
+            val stored = itemsState.value.firstOrNull { it.id == current.id }
+            if (stored != null && System.currentTimeMillis() - stored.lastViewedAt > 2000) {
+                val updated = stored.copy(lastViewedAt = System.currentTimeMillis(),
+                    viewCount = stored.viewCount + 1)
+                persistItems(itemsState.value.map { if (it.id == updated.id) updated else it })
+            }
+        }
         viewer?.let { item ->
             ViewerDialog(item, categoriesState.value.firstOrNull { it.id == item.categoryId },
                 onClose = { viewer = null },
@@ -569,9 +714,10 @@ private fun LeafGifApp(incomingIntent: Intent?, onIncomingConsumed: () -> Unit) 
                 }
             )
         }
-        if (newCategory) CategoryDialog(null, onClose = { newCategory = false }) { name, color ->
+        if (newCategory) CategoryDialog(null, onClose = { newCategory = false },
+            parents = categoriesState.value) { name, color, parentId ->
             persistCategories(categoriesState.value +
-                GifCategory(UUID.randomUUID().toString(), name, color.toArgb()))
+                GifCategory(UUID.randomUUID().toString(), name, color.toArgb(), parentId))
             newCategory = false
         }
         editingCategory?.let { cat ->
@@ -582,12 +728,14 @@ private fun LeafGifApp(incomingIntent: Intent?, onIncomingConsumed: () -> Unit) 
                     persistCategories(categoriesState.value.filterNot { it.id == cat.id })
                     if (scope == cat.id) scope = null
                     editingCategory = null
-                }) { name, color ->
+                }, parents = categoriesState.value) { name, color, parentId ->
                 persistCategories(categoriesState.value.map {
-                    if (it.id == cat.id) it.copy(name = name, colorArgb = color.toArgb()) else it })
+                    if (it.id == cat.id) it.copy(name = name, colorArgb = color.toArgb(),
+                        parentId = parentId) else it })
                 editingCategory = null
             }
         }
+    }
     }
 }
 
@@ -653,6 +801,7 @@ private fun ItemOptionsDialog(item: GifItem, categories: List<GifCategory>, onCl
     val ctx = LocalContext.current
     var name by remember(item.id) { mutableStateOf(item.name) }
     var tags by remember(item.id) { mutableStateOf(item.tags) }
+    var note by remember(item.id) { mutableStateOf(item.note) }
     var confirmDelete by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
     AlertDialog(onDismissRequest = onClose,
@@ -662,15 +811,23 @@ private fun ItemOptionsDialog(item: GifItem, categories: List<GifCategory>, onCl
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text("Nom") }, singleLine = true)
                 OutlinedTextField(tags, { tags = it },
-                    label = { Text("Étiquettes (pour la recherche)") }, singleLine = true)
+                    label = { Text("Étiquettes, séparées par des virgules") }, singleLine = true)
+                OutlinedTextField(note, { note = it },
+                    label = { Text("Ma note sur ce GIF") }, minLines = 2)
+                Text("Informations : ${item.mime} • ${formatBytes(item.sizeBytes)} • " +
+                    "regardé ${item.viewCount} fois • ajouté le " +
+                    java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.FRANCE)
+                        .format(java.util.Date(item.addedAt)) +
+                    ". Renommer ici ne touche jamais le fichier d'origine.",
+                    style = MaterialTheme.typography.bodySmall)
                 Text("Catégorie", style = MaterialTheme.typography.titleSmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(item.categoryId == null,
-                        { onUpdate(item.copy(name = name.ifBlank { item.name }, tags = tags, categoryId = null)) },
+                        { onUpdate(item.copy(name = name.ifBlank { item.name }, tags = tags, note = note, categoryId = null)) },
                         { Text("Sans catégorie") })
                     categories.forEach { cat ->
                         FilterChip(item.categoryId == cat.id,
-                            { onUpdate(item.copy(name = name.ifBlank { item.name }, tags = tags, categoryId = cat.id)) },
+                            { onUpdate(item.copy(name = name.ifBlank { item.name }, tags = tags, note = note, categoryId = cat.id)) },
                             { Text(cat.name) })
                     }
                 }
@@ -717,7 +874,7 @@ private fun ItemOptionsDialog(item: GifItem, categories: List<GifCategory>, onCl
             }
         },
         confirmButton = {
-            Button(onClick = { onUpdate(item.copy(name = name.ifBlank { item.name }, tags = tags)) }) {
+            Button(onClick = { onUpdate(item.copy(name = name.ifBlank { item.name }, tags = tags, note = note)) }) {
                 Text("Enregistrer")
             }
         },
@@ -728,11 +885,13 @@ private fun ItemOptionsDialog(item: GifItem, categories: List<GifCategory>, onCl
 @Composable
 private fun CategoryDialog(existing: GifCategory?, onClose: () -> Unit,
                            onDelete: (() -> Unit)? = null,
-                           onSave: (String, Color) -> Unit) {
+                           parents: List<GifCategory> = emptyList(),
+                           onSave: (String, Color, String?) -> Unit) {
     var name by remember(existing?.id) { mutableStateOf(existing?.name ?: "") }
     var color by remember(existing?.id) {
         mutableStateOf(existing?.let { Color(it.colorArgb) } ?: GifPalettes.swatches.first())
     }
+    var parentId by remember(existing?.id) { mutableStateOf(existing?.parentId) }
     AlertDialog(onDismissRequest = onClose,
         title = { Text(if (existing == null) "Nouvelle catégorie" else "Modifier la catégorie") },
         text = {
@@ -751,6 +910,14 @@ private fun CategoryDialog(existing: GifCategory?, onClose: () -> Unit,
                         }
                     }
                 }
+                Text("Dossier parent (sous-catégorie, facultatif)")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(parentId == null, { parentId = null }, { Text("Aucun") })
+                    parents.filter { it.id != existing?.id && it.parentId == null }.forEach { parent ->
+                        FilterChip(parentId == parent.id, { parentId = parent.id },
+                            { Text(parent.name) })
+                    }
+                }
                 if (existing != null && onDelete != null) {
                     TextButton(onClick = onDelete) {
                         Text("Supprimer la catégorie (les GIF restent, sans catégorie)",
@@ -760,7 +927,7 @@ private fun CategoryDialog(existing: GifCategory?, onClose: () -> Unit,
             }
         },
         confirmButton = {
-            Button(onClick = { if (name.isNotBlank()) onSave(name.trim(), color) },
+            Button(onClick = { if (name.isNotBlank()) onSave(name.trim(), color, parentId) },
                 enabled = name.isNotBlank()) { Text("Enregistrer") }
         },
         dismissButton = { TextButton(onClick = onClose) { Text("Annuler") } })
@@ -768,7 +935,11 @@ private fun CategoryDialog(existing: GifCategory?, onClose: () -> Unit,
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsTab(colour: GifThemeSettings, onColour: (GifThemeSettings) -> Unit,
+private fun SettingsTab(stats: LibraryStats, densityDp: Int, onDensity: (Int) -> Unit,
+                        fontScale: Float, onFontScale: (Float) -> Unit,
+                        calmMode: Boolean, onCalmMode: (Boolean) -> Unit,
+                        welcomeText: String, onWelcomeText: (String) -> Unit,
+                        colour: GifThemeSettings, onColour: (GifThemeSettings) -> Unit,
                         onExportOrg: () -> Unit, onImportOrg: () -> Unit) {
     val ctx = LocalContext.current
     var hex by remember { mutableStateOf("") }
@@ -779,6 +950,36 @@ private fun SettingsTab(colour: GifThemeSettings, onColour: (GifThemeSettings) -
         Text("Couleurs propres à LeafGIF — palette signature : Néon violet. " +
             "Tes réglages sont gardés dans l'application.",
             style = MaterialTheme.typography.bodyMedium)
+        Text("Ma bibliothèque en chiffres", style = MaterialTheme.typography.titleMedium)
+        Text("${stats.total} élément(s) • ${stats.videos} vidéo(s) • ${stats.favorites} favori(s) • " +
+            "${stats.trashed} à la corbeille • ${formatBytes(stats.totalBytes)} • " +
+            "${stats.totalViews} lecture(s). Sauvegarde automatique à chaque changement.")
+        Text("Densité de la grille", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(180 to "Grande", 140 to "Normale", 105 to "Dense").forEach { (dp, label) ->
+                FilterChip(densityDp == dp, { onDensity(dp) }, { Text(label) })
+            }
+        }
+        Text("Taille du texte", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(0.9f to "Petit", 1f to "Normal", 1.15f to "Grand", 1.3f to "Très grand")
+                .forEach { (scale, label) ->
+                    FilterChip(fontScale == scale, { onFontScale(scale) }, { Text(label) })
+                }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Mode calme", style = MaterialTheme.typography.titleMedium)
+                Text("Aperçus figés dans la grille, animations réduites.")
+            }
+            Switch(calmMode, onCalmMode)
+        }
+        var welcomeDraft by remember(welcomeText) { mutableStateOf(welcomeText) }
+        OutlinedTextField(welcomeDraft, { welcomeDraft = it }, Modifier.fillMaxWidth(),
+            label = { Text("Message d'accueil (chargement éditable)") }, singleLine = true)
+        Button(onClick = { onWelcomeText(welcomeDraft) }, Modifier.fillMaxWidth()) {
+            Text("Enregistrer le message d'accueil") }
+        HorizontalDivider()
         Text("Palette", style = MaterialTheme.typography.titleMedium)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GifPalettes.all.forEach { palette ->
