@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 0.3.1 : apercevoir et lire dans LeafGIF les vidéos/GIF distants
+         importés par JSON (URL directe). Aucun média Pinterest téléchargé. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:name=".LeafGifApp"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
@@ -16,21 +19,37 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Partage entrant : fichier GIF/vidéo depuis Pinterest et autres -->
             <intent-filter android:label="Ajouter à LeafGIF">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="image/gif" />
                 <data android:mimeType="image/webp" />
-                <data android:mimeType="video/mp4" />
-                <data android:mimeType="video/webm" />
+                <data android:mimeType="video/*" />
             </intent-filter>
             <intent-filter android:label="Ajouter à LeafGIF">
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="image/gif" />
                 <data android:mimeType="image/webp" />
-                <data android:mimeType="video/mp4" />
-                <data android:mimeType="video/webm" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+            <!-- Partage entrant : lien/texte (épingle Pinterest partagée) -->
+            <intent-filter android:label="Classer dans LeafGIF">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <!-- Ouverture d'un lien Pinterest vers LeafGIF (classement) -->
+            <intent-filter android:label="Classer dans LeafGIF">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="pin.it" />
+                <data android:scheme="https" android:host="www.pinterest.com" />
+                <data android:scheme="https" android:host="pinterest.com" />
+                <data android:scheme="https" android:host="www.pinterest.fr" />
+                <data android:scheme="https" android:host="pinterest.fr" />
             </intent-filter>
         </activity>
         <activity
