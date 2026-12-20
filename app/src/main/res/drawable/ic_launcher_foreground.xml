@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icône propre à LeafGIF : cadre de lecteur violet, écran bleu ciel, bouton lecture rose. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFF0C9"
+        android:pathData="M28,24h52a8,8 0 0 1 8,8v44a8,8 0 0 1 -8,8H28a8,8 0 0 1 -8,-8V32a8,8 0 0 1 8,-8z" />
+    <path android:fillColor="#9AD0F5"
+        android:pathData="M25,29h58v50H25z" />
+    <path android:fillColor="#7C3AED"
+        android:pathData="M25,29h58v11H25z" />
+    <path android:fillColor="#FFF0C9"
+        android:pathData="M34,31.5a3,3 0 1 0 0.001,0zM45,31.5a3,3 0 1 0 0.001,0z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M47,47 L68,59.5 L47,72z" />
+    <path android:fillColor="#EC4899"
+        android:pathData="M50,50.5 L64,59.5 L50,68.5z" />
+</vector>

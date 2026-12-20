@@ -1,1 +1,69 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application android:theme="@android:style/Theme.Material.Light.NoActionBar" android:label="LeafGIF" android:icon="@drawable/ic_leaf" android:allowBackup="true"><activity android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity></application></manifest>
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 0.3.1 : apercevoir et lire dans LeafGIF les vidéos/GIF distants
+         importés par JSON (URL directe). Aucun média Pinterest téléchargé. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application
+        android:name=".LeafGifApp"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:label="LeafGIF"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:allowBackup="true">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Partage entrant : fichier GIF/vidéo depuis Pinterest et autres -->
+            <intent-filter android:label="Ajouter à LeafGIF">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/gif" />
+                <data android:mimeType="image/webp" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+            <intent-filter android:label="Ajouter à LeafGIF">
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/gif" />
+                <data android:mimeType="image/webp" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+            <!-- Partage entrant : lien/texte (épingle Pinterest partagée) -->
+            <intent-filter android:label="Classer dans LeafGIF">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <!-- Ouverture d'un lien Pinterest vers LeafGIF (classement) -->
+            <intent-filter android:label="Classer dans LeafGIF">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="pin.it" />
+                <data android:scheme="https" android:host="www.pinterest.com" />
+                <data android:scheme="https" android:host="pinterest.com" />
+                <data android:scheme="https" android:host="www.pinterest.fr" />
+                <data android:scheme="https" android:host="pinterest.fr" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".CrashActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+</manifest>
